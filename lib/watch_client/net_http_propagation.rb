@@ -60,7 +60,8 @@ module WatchClient
         host = port == default_port ? address : "#{address}:#{port}"
         Thread.current[HTTP_MS_KEY] += duration if Thread.current[HTTP_MS_KEY]
         quotas = metrics && response ? WatchClient::ApiQuota.parse(response) : nil
-        metrics&.record_http(host: host, duration_ms: duration, status: response&.code, failure: failure, quotas: quotas)
+        metrics&.record_http(host: host, duration_ms: duration, status: response&.code, failure: failure, quotas: quotas,
+                             method: req.method, path: req.path)
         if breadcrumbs && response
           WatchClient::Breadcrumbs.add(
             'http', "#{req.method} #{use_ssl? ? 'https' : 'http'}://#{host}#{req.path.to_s.split('?').first} #{response.code}",

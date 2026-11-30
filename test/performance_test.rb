@@ -55,6 +55,20 @@ class MetricsTest < Minitest::Test
                  row.slice('host', 'count', 'errors', 'client_errors', 'failures', 'timeouts'))
   end
 
+  def test_outside_calls_per_url
+    @metrics.record_http(host: 'x.my.salesforce.com', duration_ms: 100, status: '200', method: 'GET',
+                         path: '/services/data/v59.0/sobjects/Account/001Dn00000abcDEFG?fields=Name')
+    @metrics.record_http(host: 'x.my.salesforce.com', duration_ms: 50, status: '429', method: 'get',
+                         path: '/services/data/v59.0/sobjects/Account/001Dn00000xyzQRST')
+    @metrics.record_http(host: 'x.my.salesforce.com', duration_ms: 10, status: '200') # no path: per host only
+    payload = @metrics.build_payload
+    assert_equal 3, payload['http'].first['count']
+    assert_equal [{ 'host' => 'x.my.salesforce.com', 'method' => 'GET', 'path' => '/services/data/v59.0/sobjects/Account/:id',
+                    'count' => 2, 'rate_limited' => 1, 'client_errors' => 1 }],
+                 payload['http_paths'].map { |row| row.slice('host', 'method', 'path', 'count', 'rate_limited', 'client_errors') }
+    assert_empty @metrics.build_payload['http_paths'], 'buffers are emptied'
+  end
+
   def test_sends_to_the_hub
     @metrics.record_request(endpoint: 'HomeController#show', duration_ms: 12)
     assert @metrics.send_once
@@ -92,9 +106,12 @@ class NetHTTPTimingTest < Minitest::Test
     Thread.current[WatchClient::NetHTTPPropagation::HTTP_MS_KEY] = 0.0
     uri = URI("#{@target.url}/orders")
     Net::HTTP.start(uri.host, uri.port) { |http| http.get(uri.path) }
-    row = @metrics.build_payload['http'].first
+    payload = @metrics.build_payload
+    row = payload['http'].first
     assert_equal "127.0.0.1:#{uri.port}", row['host']
     assert_equal 1, row['count']
+    assert_equal [["127.0.0.1:#{uri.port}", 'GET', '/orders', 1]],
+                 payload['http_paths'].map { |path| path.values_at('host', 'method', 'path', 'count') }
     assert_operator Thread.current[WatchClient::NetHTTPPropagation::HTTP_MS_KEY], :>, 0
   ensure
     Thread.current[WatchClient::NetHTTPPropagation::HTTP_MS_KEY] = nil

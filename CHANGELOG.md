@@ -2,6 +2,9 @@
 
 ## 0.10.0 (unreleased)
 
+- Outside API calls per URL: every outgoing Net::HTTP call is also counted per host, method and path (`http_paths`),
+  listed on the host's page in Watch (Performance > Outside APIs > host). Only the path is sent, without query string
+  and with ID-like segments (numbers, UUIDs, Salesforce IDs, e-mail addresses) as `:id`; at most 500 paths per minute.
 - Database monitoring and Solid Queue counts no longer print their SQL (`BEGIN`, `SET LOCAL statement_timeout`,
   `pg_stat_activity`, `pg_stat_statements`, ...) in the app's log or `rails console`: `ActiveRecord::Base.logger` is
   quieted for the sampling thread only, so the app's own queries are logged as before.

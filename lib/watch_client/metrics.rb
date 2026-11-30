@@ -3,6 +3,7 @@
 require 'time'
 require 'watch_client/histogram'
 require 'watch_client/api_quota'
+require 'watch_client/api_path'
 require 'watch_client/process_stats'
 require 'watch_client/job_queues'
 
@@ -18,6 +19,8 @@ module WatchClient
   #   jobs:     per job class: runs, failures, total / slowest time, histogram, time waited in the queue,
   #             time in SQL (and number of queries) and in outgoing HTTP calls (JobTimer)
   #   job_http: outgoing calls per job class and host: count, failures, 429s, total time (which job uses an API)
+  #   http_paths: outgoing calls per host, method and path (ApiPath: IDs as ":id", no query string):
+  #             count, 5xx / 4xx, failures, 429s, total / slowest time, histogram
   #   queues:   queue sizes and oldest job's wait, failed / retrying / dead / scheduled (job backend)
   #   process:  memory, garbage collection, threads, Puma busy threads and backlog
   class Metrics
@@ -25,6 +28,7 @@ module WatchClient
     MAX_HOSTS = 100
     MAX_JOB_CLASSES = 200
     MAX_JOB_HOSTS = 500
+    MAX_HTTP_PATHS = 500
     MIN_INTERVAL = 15
 
     class << self
@@ -61,6 +65,7 @@ module WatchClient
       @http = {}
       @jobs = {}
       @job_http = {}
+      @http_paths = {}
       @process = ProcessStats.new
       @thread = nil
       @pid = nil
@@ -89,7 +94,8 @@ module WatchClient
 
     # failure: "timeout" or "connection" when the call raised instead of answering.
     # quotas: ApiQuota.parse of the answer's headers (the latest one per name is kept).
-    def record_http(host:, duration_ms:, status: nil, failure: nil, quotas: nil)
+    # method / path: the call's HTTP method and URL path (counted per host and path when given).
+    def record_http(host:, duration_ms:, status: nil, failure: nil, quotas: nil, method: nil, path: nil)
       discard_inherited!
       return if host.to_s.empty?
 
@@ -108,6 +114,7 @@ module WatchClient
         row['timeouts'] += 1 if failure == 'timeout'
         Array(quotas).each { |quota| row['quotas'][quota['name']] = quota }
         record_job_http(host, duration_ms, code, failure)
+        record_http_path(host, method, path, duration_ms, code, failure) if path
       end
       ensure_running
     rescue StandardError
@@ -144,12 +151,13 @@ module WatchClient
 
     # The minute's numbers, emptying the buffers. Public for tests.
     def build_payload(now: Time.now)
-      requests, http, jobs, job_http = @mutex.synchronize do
-        taken = [@requests, @http, @jobs, @job_http]
+      requests, http, jobs, job_http, http_paths = @mutex.synchronize do
+        taken = [@requests, @http, @jobs, @job_http, @http_paths]
         @requests = {}
         @http = {}
         @jobs = {}
         @job_http = {}
+        @http_paths = {}
         taken
       end
       {
@@ -159,6 +167,9 @@ module WatchClient
         'http' => http.map { |name, row| finish(row).merge('host' => name, 'quotas' => row['quotas'].values) },
         'jobs' => jobs.map { |name, row| finish(row).merge('job_class' => name) },
         'job_http' => job_http.map { |(job_class, host), row| finish(row).merge('job_class' => job_class, 'host' => host) },
+        'http_paths' => http_paths.map do |(host, method, path), row|
+          finish(row).merge('host' => host, 'method' => method, 'path' => path)
+        end,
         'queues' => (@config.job_queue_monitoring ? JobQueues.sample : nil),
         'process' => (@config.process_monitoring ? @process.sample : nil)
       }.compact
@@ -166,7 +177,7 @@ module WatchClient
 
     def send_once(now: Time.now)
       payload = build_payload(now: now)
-      return true if %w[requests http jobs job_http].all? do |key|
+      return true if %w[requests http jobs job_http http_paths].all? do |key|
         payload[key].empty?
       end && !payload['process'] && !payload['queues']
 
@@ -215,7 +226,7 @@ module WatchClient
 
     # Anything recorded but not sent yet.
     def pending?
-      @mutex.synchronize { [@requests, @http, @jobs, @job_http].any? { |rows| !rows.empty? } }
+      @mutex.synchronize { [@requests, @http, @jobs, @job_http, @http_paths].any? { |rows| !rows.empty? } }
     end
 
     # Stops the worker, sends what is left within `timeout`, and stops a delivery that is still
@@ -253,6 +264,7 @@ module WatchClient
         @http = {}
         @jobs = {}
         @job_http = {}
+        @http_paths = {}
         @thread = nil
         @sender = nil
       end
@@ -280,6 +292,22 @@ module WatchClient
       row['errors'] += 1 if code >= 500 || failure
       row['rate_limited'] += 1 if code == 429
       row['total_ms'] += duration_ms.to_f
+    end
+
+    # Called with the mutex held. Paths over MAX_HTTP_PATHS are counted under their host only.
+    def record_http_path(host, method, path, duration_ms, code, failure)
+      key = [host, method.to_s.upcase, ApiPath.normalize(path)]
+      row = @http_paths[key] ||= begin
+        return if @http_paths.size >= MAX_HTTP_PATHS
+
+        new_row.merge('client_errors' => 0, 'failures' => 0, 'timeouts' => 0, 'rate_limited' => 0)
+      end
+      add(row, duration_ms)
+      row['errors'] += 1 if code >= 500 || failure
+      row['client_errors'] += 1 if code.between?(400, 499)
+      row['rate_limited'] += 1 if code == 429
+      row['failures'] += 1 if failure
+      row['timeouts'] += 1 if failure == 'timeout'
     end
 
     def new_row
