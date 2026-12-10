@@ -77,6 +77,19 @@ module WatchClient
     # Background jobs: queue sizes from Solid Queue / Sidekiq. Process health: memory, GC, Puma.
     attr_accessor :job_queue_monitoring, :process_monitoring
 
+    # Autonomous SEO (off by default): seo_enabled (WATCH_SEO=true) and the app's public website,
+    # seo_origin (WATCH_SEO_ORIGIN, e.g. https://www.example.com). Setting seo_enabled to false is the local
+    # kill switch: it always wins over anything set in Watch.
+    attr_accessor :seo_enabled, :seo_origin
+    # The app's public pages for Watch (paths, or { path:, locale: }), and route families ("/blog/") that the
+    # owner may approve in Watch. Only these are ever audited or managed; nothing else is assumed public.
+    attr_accessor :seo_public_pages, :seo_public_families
+    # Path prefixes where managed metadata is never used (the app's own tags only), whatever Watch publishes.
+    attr_accessor :seo_deny_paths
+    # Where the pulled configuration is kept: :file (default; one server), :active_record (several servers;
+    # rails generate watch_client:seo) or a custom store. seo_store_path overrides the file location.
+    attr_accessor :seo_store, :seo_store_path
+
     # Diagnostics: where the gem reports its own problems (never into the app's logger).
     attr_accessor :diagnostics
 
@@ -156,6 +169,14 @@ module WatchClient
       @job_queue_monitoring = self.class.env('JOB_QUEUE_MONITORING') != 'false'
       @process_monitoring = self.class.env('PROCESS_MONITORING') != 'false'
 
+      @seo_enabled = self.class.env('SEO') == 'true'
+      @seo_origin = self.class.env('SEO_ORIGIN')
+      @seo_public_pages = []
+      @seo_public_families = []
+      @seo_deny_paths = []
+      @seo_store = self.class.env('SEO_STORE')&.to_sym
+      @seo_store_path = nil
+
       @diagnostics = $stderr
       @enabled = nil
     end
@@ -177,6 +198,11 @@ module WatchClient
     def browser_path=(path)
       path = "/#{path.to_s.strip.delete_prefix('/').delete_suffix('/')}"
       @browser_path = path.match?(%r{\A(?:/[A-Za-z0-9._-]+)+\z}) && !path.include?('/..') ? path : '/watch'
+    end
+
+    # SEO support is on: switched on, the gem configured (WATCH_URL, WATCH_API_KEY) and a valid https origin.
+    def seo?
+      seo_enabled == true && enabled? && !WatchClient::Seo.canonical_origin(seo_origin).nil?
     end
 
     def check_ins_enabled?
@@ -216,6 +242,12 @@ module WatchClient
         problems << 'url must use https:// (http:// only for localhost / *.test, or set WATCH_ALLOW_HTTP=true)'
       end
       problems << 'batch_size must be 1..1000' unless (1..1000).cover?(batch_size.to_i)
+      if seo_enabled == true && WatchClient::Seo.canonical_origin(seo_origin).nil?
+        problems << 'seo_origin must be the public https:// website, like https://www.example.com (WATCH_SEO_ORIGIN)'
+      end
+      if seo_store.is_a?(Symbol) && !%i[file active_record].include?(seo_store)
+        problems << 'seo_store must be :file, :active_record or a store object (WATCH_SEO_STORE)'
+      end
       problems << "min_level must be one of #{LEVELS.join(', ')}" unless LEVELS.include?(min_level.to_s.downcase.to_sym)
       problems
     end

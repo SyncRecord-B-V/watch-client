@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'tmpdir'
 
 begin
   require 'rails'
@@ -48,6 +49,7 @@ if defined?(Rails::Application)
       routes.append do
         get '/hello' => 'watch_dummy/hello#show'
         get '/boom' => 'watch_dummy/hello#boom'
+        get '/seo-page' => 'watch_dummy/hello#seo'
       end
     end
 
@@ -60,6 +62,10 @@ if defined?(Rails::Application)
 
       def boom
         raise 'kaboom'
+      end
+
+      def seo
+        render inline: '<head><%= watch_seo_tags title: "Own title", description: "Own description", lock: [:description] %></head>'
       end
     end
 
@@ -126,6 +132,42 @@ if defined?(Rails::Application)
 
     def entries_after(path)
       requests_after(path).flat_map(&:entries)
+    end
+
+    def seo_page_body
+      _status, _headers, body = app.call(Rack::MockRequest.env_for('/seo-page'))
+      text = +''
+      body.each { |part| text << part }
+      body.close if body.respond_to?(:close)
+      text
+    end
+
+    def test_watch_seo_tags_render_the_apps_own_values_until_seo_is_on_and_published
+      assert_includes seo_page_body, '<title>Own title</title>'
+
+      Dir.mktmpdir do |dir|
+        config = WatchClient.configuration
+        config.seo_enabled = true
+        config.seo_origin = 'https://www.example.com'
+        config.seo_store_path = File.join(dir, 'seo.json')
+        config.seo_public_pages = ['/seo-page']
+        snapshot = { 'schema_version' => 1, 'revision' => 1, 'enabled' => true, 'environment' => 'production',
+                     'origin' => 'https://www.example.com', 'sitemap' => false,
+                     'pages' => [{ 'path' => '/seo-page', 'locale' => '',
+                                   'fields' => { 'title' => { 'value' => 'Managed & approved', 'source' => 'manual' },
+                                                 'description' => { 'value' => 'Managed description', 'source' => 'generated' } } }] }
+        WatchClient::Seo.store.replace('binding' => WatchClient::Seo.binding_digest, 'revision' => 1,
+                                       'checksum' => WatchClient::Seo::SnapshotValidator.checksum(snapshot),
+                                       'snapshot' => snapshot, 'fetched_at' => Time.now.to_f, 'max_stale' => 3600)
+        html = seo_page_body
+        assert_includes html, '<title>Managed &amp; approved</title>'
+        assert_includes html, '<meta name="description" content="Own description">', 'locked: the app keeps its own'
+        assert_equal 1, html.scan('<title>').size
+      ensure
+        WatchClient::Seo.reset!
+        # These requests' own summary lines are still queued: send them now, or the next test would read them.
+        collect_requests
+      end
     end
 
     def test_unhandled_request_errors_are_reported_once_with_request_details

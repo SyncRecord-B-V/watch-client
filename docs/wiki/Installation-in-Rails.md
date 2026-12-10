@@ -92,6 +92,13 @@ When the gem is on, after the app has initialized:
 
 Each process starts its own background threads, also after a fork. Nothing to configure.
 
+## Autonomous SEO (optional)
+
+Only when Watch's Autonomous SEO is on for the app: set `WATCH_SEO=true` and `WATCH_SEO_ORIGIN`, list
+`seo_public_pages` in the initializer and put `<%= watch_seo_tags title: ..., description: ... %>` in the layout
+instead of your own title/description/social/canonical tags. Several servers: `bin/rails generate watch_client:seo`,
+`bin/rails db:migrate`, `c.seo_store = :active_record`. See [Configuration](Configuration) and Watch's SEO guide.
+
 ## Check it
 
 ```bash

@@ -21,6 +21,7 @@ require 'watch_client/check_in'
 require 'watch_client/database_monitor'
 require 'watch_client/metrics'
 require 'watch_client/dependencies'
+require 'watch_client/seo'
 
 # Sends a Rails app's logs to Watch.
 #
@@ -192,6 +193,7 @@ module WatchClient
       @client&.shutdown(timeout: left.call)
       BrowserRelay.reset!(timeout: left.call)
       Metrics.instance&.shutdown(timeout: left.call)
+      Seo.reset!
       @started = false
     end
 
@@ -237,6 +239,7 @@ module WatchClient
       @client&.shutdown(timeout: 0)
       @error_client&.shutdown(timeout: 0)
       BrowserRelay.reset!
+      Seo.reset!
       @client = nil
       @error_client = nil
       @logger = nil

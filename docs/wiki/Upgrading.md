@@ -54,3 +54,7 @@ vulnerable gems, 0.8 background jobs and process health, 0.9 renamed to `syncrec
   [Background Jobs](Background-Jobs).
 - `WATCH_URL` must use `https://` unless the host is local or `WATCH_ALLOW_HTTP=true` is set.
 - Outside Rails, replace manual setup with `WatchClient.start!`. See [Without Rails](Without-Rails).
+- Autonomous SEO is new and off unless you set `WATCH_SEO=true` and `WATCH_SEO_ORIGIN`. With it on, the gem
+  starts two small background threads per server process (capability report daily; configuration sync every ~5
+  minutes) and changes nothing on pages until you use `watch_seo_tags`. With several servers, run
+  `bin/rails generate watch_client:seo` and migrate before setting `seo_store = :active_record`.

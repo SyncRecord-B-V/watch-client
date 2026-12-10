@@ -1,0 +1,16 @@
+# frozen_string_literal: true
+
+# Bundle for test/seo_active_record_store_test.rb (CI job seo_active_record_store): the store runs against
+# PostgreSQL and its migration comes from the real `rails generate watch_client:seo`, so Active Record and
+# Railties are declared together, on the same Rails version.
+source 'https://rubygems.org'
+
+gemspec path: '..'
+
+gem 'minitest'
+gem 'rake'
+
+rails = ENV.fetch('SEO_STORE_RAILS', '~> 8.1.0')
+gem 'activerecord', rails
+gem 'pg'
+gem 'railties', rails
