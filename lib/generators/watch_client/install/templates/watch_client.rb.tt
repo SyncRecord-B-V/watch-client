@@ -35,4 +35,8 @@ WatchClient.configure do |config|
 
   # Browser tag (<%%= watch_tag %>): JavaScript errors and page speed. Needs WATCH_BROWSER_KEY.
   # config.vitals_sample_rate = 0.25       # measure page speed on a quarter of page views
+
+  # Autonomous SEO (being built in Watch; off by default). Needs WATCH_SEO=true and your public website:
+  # config.seo_enabled = true
+  # config.seo_origin = "https://www.example.com"
 end

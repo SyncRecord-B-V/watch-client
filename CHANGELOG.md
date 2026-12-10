@@ -2,6 +2,29 @@
 
 ## 0.10.0 (unreleased)
 
+- Autonomous SEO (opt-in, `WATCH_SEO=true`): reports declared public pages and route families
+  (`seo_public_pages`, `seo_public_families`; `POST /api/v1/seo/public_pages`), pulls the published configuration
+  (`GET /api/v1/seo/configuration` with ETag, every ~5 minutes in a background thread, restarted after fork),
+  validates it (schema, checksum, environment and website binding, replay floor, bounded values), stores it
+  atomically (file store by default; `:active_record` with `rails generate watch_client:seo` for several servers)
+  and acknowledges it per process. New `watch_seo_tags` view helper (own locked values, then published values,
+  then own values; escaped; safe JSON-LD; never changes robots), `seo_deny_paths`, a 14-day maximum staleness,
+  and an opt-in sitemap adapter (`WatchClient::Seo::Sitemap`). Nothing changes on pages without the helper.
+  Managed values and sitemap entries only for pages declared in `seo_public_pages`/`seo_public_families`; the stored
+  configuration is bound to Watch's URL, the key, the environment and the website; 204 and 401 stop using it while
+  the replay floor stays. Servers the gem doesn't recognise at boot (Unicorn, Passenger, Falcon) start SEO at their
+  first request. The Active Record store returns its database connection after every call, and its table holds
+  snapshots up to 16 MB (MEDIUMTEXT on MySQL). `watch_seo_tags` without a request (a layout shared with mailers)
+  renders the app's own values. An unknown `seo_store` name is a configuration problem. A 404 from Watch stays
+  quiet; other refusals are reported once.
+
+- Autonomous SEO foundation (opt-in, off by default): with `WATCH_SEO=true` and `WATCH_SEO_ORIGIN` (the app's public
+  https website), the gem reports its SEO capabilities to Watch (`POST /api/v1/seo/capabilities`, a little after
+  boot and then every 24 hours, retried a few times; a 404 from a Watch without SEO is quiet) and answers Watch's
+  website check at `<browser_path>/seo-proof/<nonce>` with an HMAC proof derived from the API key
+  (`WatchClient::Seo::OriginProof`, mounted only when SEO is on). It signs its configured origin, never the request's
+  Host. No pages, metadata, sitemap or robots rules change. `WATCH_SEO=false` is the local kill switch. Protocol:
+  Watch's `docs/SEO_PLUGIN_PROTOCOL.md`.
 - Outside API calls per URL: every outgoing Net::HTTP call is also counted per host, method and path (`http_paths`),
   listed on the host's page in Watch (Performance > Outside APIs > host). Only the path is sent, without query string
   and with ID-like segments (numbers, UUIDs, Salesforce IDs, e-mail addresses) as `:id`; at most 500 paths per minute.

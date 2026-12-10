@@ -375,6 +375,10 @@ end
 | `browser_key`, `browser_enabled` | `WATCH_BROWSER_KEY`, on when url and browser key are set (off in `test`) | The browser tag |
 | `browser_relay`, `browser_path` | on (`WATCH_BROWSER_RELAY=false`), `/watch` (`WATCH_BROWSER_PATH`) | watch.js and its reports through your own website (needs the API key too) |
 | `check_ins_enabled` | on, off in `test` | Heartbeat check-ins (they need no API key) |
+| `seo_enabled`, `seo_origin` | off (`WATCH_SEO=true`), none (`WATCH_SEO_ORIGIN`) | Autonomous SEO (see "Autonomous SEO" below). `WATCH_SEO=false` is the local kill switch and always wins |
+| `seo_public_pages`, `seo_public_families` | `[]` | Your public pages (`"/pricing"` or `{ path:, locale: }`) and route families (`"/blog/"`) for Watch's SEO audits. Nothing else is assumed public |
+| `seo_deny_paths` | `[]` | Path prefixes that always use your own metadata |
+| `seo_store`, `seo_store_path` | `:file` (`WATCH_SEO_STORE`), `tmp/watch_seo/<env>-<binding>.json` | Where the SEO configuration from Watch is kept; `:active_record` for several servers (`rails generate watch_client:seo`) |
 
 **Database (PostgreSQL)**
 
@@ -398,6 +402,35 @@ migration: `enable_extension "pg_stat_statements"`). Slow queries work with any 
 | `max_retries`, `timeout` | `4`, `5` | Retries of a log or error batch for network errors and 408/425/429/500/502/503/504 (metrics and database samples retry once); HTTP timeout in seconds |
 | `shutdown_timeout` | `5` | Seconds to deliver what's left when the process exits (per buffer: errors, logs, metrics) |
 | `diagnostics` | `$stderr` | Where the gem reports its own problems (delivery problems at most once a minute per kind); `nil` to silence |
+
+## Autonomous SEO (opt-in)
+
+When Watch's Autonomous SEO is on for your app, the gem reports SEO support and your public pages, answers
+Watch's website check, pulls the configuration you approved in Watch every ~5 minutes (in a background thread,
+never while rendering) and renders it where you ask:
+
+```ruby
+# config/initializers/watch_client.rb  (plus WATCH_SEO=true, WATCH_SEO_ORIGIN=https://www.example.com)
+WatchClient.configure do |c|
+  c.seo_public_pages = ["/", "/pricing"]
+  c.seo_public_families = ["/blog/"]
+  c.seo_deny_paths = ["/account"]
+end
+```
+
+```erb
+<%# in the layout, instead of your own title/description/og/canonical tags %>
+<%= watch_seo_tags title: content_for(:title), description: @description, lock: [:title], robots: @robots %>
+```
+
+Managed values (and sitemap entries) only ever go to pages you declare in `seo_public_pages` or
+`seo_public_families`. Your own values win for locked fields and are used whenever nothing usable is published
+(SEO off, denied path, `WATCH_SEO=false`, a configuration older than 14 days, a key Watch refuses). The stored
+configuration belongs to one Watch URL, API key, environment and website; changing any of them starts fresh. Every value is escaped, JSON-LD can't break out of its
+script tag, robots values are printed as you pass them. Snapshots are checked (checksum, environment, website,
+revision never lower than before) before they're stored. Several servers: `bin/rails generate watch_client:seo`,
+migrate, and `c.seo_store = :active_record`. Optional sitemap: `WatchClient::Seo::Sitemap.merge(urls)` or mount
+`WatchClient::Seo::Sitemap::App`. Protocol: Watch's `docs/SEO_PLUGIN_PROTOCOL.md`.
 
 ## Rake tasks
 

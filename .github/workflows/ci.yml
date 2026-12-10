@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The gem supports Ruby >= 3.2 and Rails >= 7.1 (railtie_test.rb boots a small Rails app).
+          - { ruby: "3.2", rails: "~> 7.1.0" }
+          - { ruby: "3.3", rails: "~> 7.2.0" }
+          - { ruby: "3.4", rails: "~> 8.0.0" }
+          - { ruby: "4.0", rails: "~> 8.1.0" }
+          # Without Rails: the Railtie test is skipped, everything else must still load and pass.
+          - { ruby: "3.2", rails: "none" }
+    env:
+      WATCH_CLIENT_RAILS: ${{ matrix.rails }}
+      BUNDLE_WITHOUT: ${{ matrix.rails == 'none' && 'rails' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pin Rails for this matrix entry
+        if: matrix.rails != 'none'
+        run: |
+          sed -i "s/gem 'actionpack', '>= 7.1'/gem 'actionpack', '${{ matrix.rails }}'/; s/gem 'activejob', '>= 7.1'/gem 'activejob', '${{ matrix.rails }}'/; s/gem 'railties', '>= 7.1'/gem 'railties', '${{ matrix.rails }}'/" Gemfile
+          rm -f Gemfile.lock
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+
+      - name: Run the tests
+        run: bundle exec rake test
+
+  seo_active_record_store:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: watch_client_seo_test
+        ports: [ "5432:5432" ]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      WATCH_CLIENT_SEO_PG: postgres://postgres:postgres@localhost:5432/watch_client_seo_test
+      # Active Record, Railties (the test runs the real generator) and pg, on one Rails version.
+      BUNDLE_GEMFILE: gemfiles/seo_store.gemfile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Shared SEO store and generator against PostgreSQL
+        run: bundle exec ruby -Ilib -Itest -e 'require "active_record"; load "test/seo_active_record_store_test.rb"'

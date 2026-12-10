@@ -74,6 +74,13 @@ end
 | `browser_vitals` | none | `true` | Page speed measured by `watch.js` |
 | `vitals_sample_rate` | none | `1.0` | Share of page views measured (`0.0` to `1.0`) |
 | `check_ins_enabled` | none | `nil`: on, except in `test` | Heartbeat check-ins. They do not need `api_key` |
+| `seo_enabled` | `WATCH_SEO` (only `true` turns it on) | `false` | Autonomous SEO: report SEO support and public pages, answer Watch's website check, pull the approved configuration and render it with `watch_seo_tags`. Changes nothing on pages without the helper. `false` always wins over Watch |
+| `seo_origin` | `WATCH_SEO_ORIGIN` | none | Your public website, e.g. `https://www.example.com` (https, no path). Must match the website chosen in Watch |
+| `seo_public_pages` | — | `[]` | Public pages for Watch's SEO audits: `"/pricing"` or `{ path: "/prijzen", locale: "nl" }` (at most 500). Only these (and families) ever get managed values or sitemap entries |
+| `seo_public_families` | — | `[]` | Route families such as `"/blog/"`; used only after the owner approves them in Watch |
+| `seo_deny_paths` | — | `[]` | Path prefixes that always use your own metadata, whatever Watch publishes |
+| `seo_store` | `WATCH_SEO_STORE` (`file`, `active_record`) | `:file` | Where the configuration from Watch is kept. `:active_record` (after `rails generate watch_client:seo`) for several servers |
+| `seo_store_path` | — | `tmp/watch_seo/<environment>-<binding>.json` (one file per Watch URL, key, environment and website) | File for the file store |
 
 ## Database (PostgreSQL)
 
@@ -126,6 +133,9 @@ same rule applies to heartbeat ping URLs.
 | `WATCH_JOB_QUEUE_MONITORING` | `job_queue_monitoring` (only `false` turns it off) |
 | `WATCH_PROCESS_MONITORING` | `process_monitoring` (only `false` turns it off) |
 | `WATCH_REPORT_DEPENDENCIES` | `report_dependencies` (only `false` turns it off) |
+| `WATCH_SEO` | `seo_enabled` (only `true` turns it on) |
+| `WATCH_SEO_ORIGIN` | `seo_origin` |
+| `WATCH_SEO_STORE` | `seo_store` |
 
 Also read: `DYNO`, `HOSTNAME` (host), `HEROKU_SLUG_COMMIT`, `GIT_SHA`, `SOURCE_VERSION` (version), `RAILS_ENV`,
 `RACK_ENV` (environment outside Rails).

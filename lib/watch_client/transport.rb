@@ -28,6 +28,9 @@ module WatchClient
     METRICS = { path: '/api/v1/metrics', key: nil }.freeze
     DEPENDENCIES = { path: '/api/v1/dependencies', key: nil }.freeze
     BROWSER_REPORTS = { path: '/api/v1/browser_reports', key: 'reports' }.freeze
+    SEO_CAPABILITIES = { path: '/api/v1/seo/capabilities', key: nil }.freeze
+    SEO_PUBLIC_PAGES = { path: '/api/v1/seo/public_pages', key: nil }.freeze
+    SEO_ACKNOWLEDGEMENTS = { path: '/api/v1/seo/acknowledgements', key: nil }.freeze
 
     # path: API path on the hub; key: the JSON key that wraps a batch (nil = send the object as is).
     def initialize(config, path: LOGS[:path], key: LOGS[:key])

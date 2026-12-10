@@ -32,7 +32,10 @@ module WatchClient
     end
 
     initializer 'watch_client.view_helper' do
-      ActiveSupport.on_load(:action_view) { include WatchClient::BrowserTag::Helper }
+      ActiveSupport.on_load(:action_view) do
+        include WatchClient::BrowserTag::Helper
+        include WatchClient::Seo::Head::Helper
+      end
     end
 
     initializer 'watch_client.active_job' do
@@ -43,7 +46,9 @@ module WatchClient
     # from middleware that runs before Rails' own error handling.
     # The browser relay (watch.js on the app's own website) right behind it: its requests skip the
     # app's sessions, authentication and logging.
+    # Autonomous SEO's website check (Seo::OriginProof) behind the relay, only when SEO is switched on.
     initializer 'watch_client.outer_middleware', after: :load_config_initializers do |app|
+      app.middleware.insert 0, WatchClient::Seo::OriginProof if WatchClient.configuration.seo?
       app.middleware.insert 0, WatchClient::BrowserRelay
       app.middleware.insert 0, WatchClient::OuterMiddleware
     end
@@ -70,6 +75,10 @@ module WatchClient
       WatchClient::Railtie.attach_error_reporting! if config.send_errors
       WatchClient::DatabaseMonitor.install!(config) if config.database_monitoring && defined?(::ActiveRecord::Base)
       WatchClient::Dependencies.report_later(config)
+      if WatchClient::Dependencies.server_process?
+        WatchClient::Seo::Capabilities.install!(config)
+        WatchClient::Seo::Synchronizer.install!(config)
+      end
       WatchClient::CrashReporter.install! # sends what is left at exit
     end
 

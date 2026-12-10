@@ -1,0 +1,20 @@
+# Autonomous SEO configuration from Watch, shared by all servers of this app (watch_client, config.seo_store =
+# :active_record). One row per binding (Watch URL, API key, environment and website, as a digest: no key is
+# stored); replaced atomically by watch_client; safe to drop (the app's own metadata is used until the next sync).
+class CreateWatchSeoSnapshots < ActiveRecord::Migration<%= migration_version %>
+  def change
+    create_table :watch_seo_snapshots do |t|
+      t.string :binding_digest, limit: 64, null: false
+      t.integer :revision, null: false, default: 0
+      # Never goes down: older revisions are refused (replay protection), also after the payload is cleared.
+      t.integer :highest_revision, null: false, default: 0
+      t.string :checksum, limit: 64
+      # Up to about 2 MB of JSON: MEDIUMTEXT on MySQL (plain TEXT stops at 64 KB); PostgreSQL and SQLite ignore the limit.
+      t.text :payload, limit: 16_777_215
+      t.datetime :fetched_at
+      t.integer :max_stale_seconds, null: false, default: 0
+      t.timestamps
+    end
+    add_index :watch_seo_snapshots, :binding_digest, unique: true
+  end
+end
